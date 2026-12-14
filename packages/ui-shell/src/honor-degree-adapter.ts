@@ -153,35 +153,59 @@ export type HonorDegreeOptions = {
   cataloguePreview?: boolean;
 };
 
-/** JP master data uses 10000 + 100 × group ID + seq for both tables. */
+// In JP honorBackgrounds and honorWords (master data 7.2.0.11), groups 1–26
+// share the same IDs and unlock ranks. The API exposes the title levels, so
+// match the style's character rank against those levels for each rarity.
+const jpCharacterHonorStyles = [
+  { seq: 1, rank: 5 },
+  { seq: 2, rank: 180 }
+] as const;
+
+function getCharacterHonorStyleGroupId(
+  honor: Honor,
+  group: HonorGroupMetadata,
+  region: string
+): number | null {
+  const id = group.id ?? honor.groupId;
+  return region === "jp" &&
+    isPositiveLevel(id) &&
+    id <= 26 &&
+    (group.honorType ?? honor.group?.honorType ?? honor.honorType) === "character"
+    ? id
+    : null;
+}
+
+const characterHonorStyleId = (groupId: number, seq: number): number => 10000 + 100 * groupId + seq;
+
 export function getCharacterHonorStyleOptions(
   honor: Honor,
   group: HonorGroupMetadata,
   region: string
 ): CharacterHonorStyleOption[] {
-  const id = group.id ?? honor.groupId;
-  if (
-    region !== "jp" ||
-    !isPositiveLevel(id) ||
-    id > 26 ||
-    (group.honorType ?? honor.group?.honorType ?? honor.honorType) !== "character" ||
-    honor.honorRarity !== "highest"
-  )
-    return [];
+  const groupId = getCharacterHonorStyleGroupId(honor, group, region);
+  if (groupId === null) return [];
 
-  const firstLevel = Math.min(
-    ...honor.levels.flatMap(({ level }) => (isPositiveLevel(level) ? [level] : []))
-  );
+  const levels = honor.levels.flatMap(({ level, description }) => {
+    if (!isPositiveLevel(level)) return [];
+    const rank = /ランクを\s*(\d+)\s*まで/.exec(description?.normalize("NFKC") ?? "")?.[1];
+    return [{ level, rank: rank === undefined ? null : Number(rank) }];
+  });
+  const firstLevel = Math.min(...levels.map(({ level }) => level));
   if (!isPositiveLevel(firstLevel)) return [];
-  const base = 10000 + 100 * id;
-  const options: CharacterHonorStyleOption[] = [
-    { id: base + 1, seq: 1, requiredLevel: firstLevel }
-  ];
-  const unlocked = honor.levels.find((entry) =>
-    /ランクを180まで/.test(entry.description ?? "")
-  )?.level;
-  if (isPositiveLevel(unlocked)) options.push({ id: base + 2, seq: 2, requiredLevel: unlocked });
-  return options;
+
+  return jpCharacterHonorStyles.flatMap(({ seq, rank }) => {
+    // Every rarity starts with the rank-5 style. Later styles require a
+    // level in this rarity that reaches their character-rank unlock.
+    const requiredLevel =
+      seq === 1
+        ? firstLevel
+        : Math.min(
+            ...levels.filter((entry) => (entry.rank ?? 0) >= rank).map(({ level }) => level)
+          );
+    return isPositiveLevel(requiredLevel)
+      ? [{ id: characterHonorStyleId(groupId, seq), seq, requiredLevel }]
+      : [];
+  });
 }
 
 /** Use a level's own threshold or recover the FC/AP ladder used by the game. */
@@ -360,17 +384,29 @@ export function toCatalogueHonorDegree(
   const chapterRank = masterBundle !== null && /_cp\d+$/.test(masterBundle);
   const event = !liveMaster && type === "event" && (background !== null || chapterRank);
   const effectiveLevel = isPositiveLevel(level) ? level : (effective?.level ?? null);
-  const styleOptions = options ? getCharacterHonorStyleOptions(honor, group, options.region) : [];
-  const styleAtLevel = (id: number | null | undefined) =>
-    styleOptions.find((style) => style.id === id && style.requiredLevel <= (effectiveLevel ?? 0));
-  const backgroundStyle = styleAtLevel(options?.backgroundId) ?? styleOptions[0];
-  const wordStyle = styleAtLevel(options?.wordId) ?? styleOptions[0];
-  const groupId = group.id ?? honor.groupId;
+  const groupId = options ? getCharacterHonorStyleGroupId(honor, group, options.region) : null;
+  const styles =
+    options?.cataloguePreview && groupId !== null
+      ? getCharacterHonorStyleOptions(honor, group, options.region)
+      : [];
+  const styleSeq = (id: number | null | undefined): number => {
+    if (groupId === null) return 1;
+    if (options?.cataloguePreview) {
+      return (
+        styles.find((style) => style.id === id && style.requiredLevel <= (effectiveLevel ?? 0))
+          ?.seq ?? 1
+      );
+    }
+    // Equipped IDs already represent the player's unlocked choices.
+    return (
+      jpCharacterHonorStyles.find(({ seq }) => characterHonorStyleId(groupId, seq) === id)?.seq ?? 1
+    );
+  };
   const characterStyle =
-    backgroundStyle && wordStyle && groupId !== null
+    groupId !== null && rarity !== null
       ? {
-          background: `honor_bg_style_${twoDigits(backgroundStyle.seq)}_${twoDigits(groupId)}`,
-          word: `honor_word_${twoDigits(groupId)}_${twoDigits(wordStyle.seq)}_${twoDigits((rarity ?? 0) + 1)}`
+          background: `honor_bg_style_${twoDigits(styleSeq(options?.backgroundId))}_${twoDigits(groupId)}`,
+          word: `honor_word_${twoDigits(groupId)}_${twoDigits(styleSeq(options?.wordId))}_${twoDigits(rarity + 1)}`
         }
       : null;
   const medalTier =

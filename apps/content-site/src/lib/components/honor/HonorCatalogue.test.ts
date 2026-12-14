@@ -56,7 +56,10 @@ const items: HonorCatalogueGroup[] = [
         key: "101",
         name: "Silver performer",
         degree: degree("silver"),
-        levels: [{ value: 2, description: "Play 200 lives" }]
+        levels: [
+          { value: 2, description: "Play 200 lives" },
+          { value: 4, description: "Play 400 lives" }
+        ]
       }
     ]
   },
@@ -158,7 +161,9 @@ describe("HonorCatalogue", () => {
     ]);
     expect(container.querySelector('svg[aria-label="Silver performer"]')).toBeTruthy();
     expect(container.querySelector('image[href="/honor/silver/degree_main.png"]')).toBeTruthy();
-    expect(screen.getByRole("spinbutton", { name: "Honor levels — Gold performer" })).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "Honor levels — Gold performer (High)" })
+    ).toBeTruthy();
     expect(screen.getByText("Play 200 lives")).toBeTruthy();
   });
 
@@ -181,11 +186,16 @@ describe("HonorCatalogue", () => {
     const picker = within(dialog).getByRole("spinbutton", {
       name: "Honor levels — Gold performer"
     });
+    expect(
+      within(dialog).getByRole("spinbutton", { name: "Honor levels — Silver performer" })
+    ).toBeTruthy();
     expect((picker as HTMLInputElement).value).toBe("1");
     expect(within(dialog).queryByText("Play 300 lives")).toBeNull();
     expect(within(dialog).getByText("Play 100 lives")).toBeTruthy();
     expect(within(dialog).getByText("Play 200 lives")).toBeTruthy();
-    await fireEvent.click(within(dialog).getByRole("button", { name: "Next level" }));
+    await fireEvent.click(
+      within(picker.closest("li")!).getByRole("button", { name: "Next level" })
+    );
     expect((picker as HTMLInputElement).value).toBe("3");
     expect(within(dialog).getByText("Play 300 lives")).toBeTruthy();
     expect(within(dialog).queryByText("Play 100 lives")).toBeNull();

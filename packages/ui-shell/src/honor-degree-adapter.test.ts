@@ -86,7 +86,7 @@ describe("honor degree adapter", () => {
       { id: 10101, seq: 1, requiredLevel: 1 },
       { id: 10102, seq: 2, requiredLevel: 11 }
     ]);
-    const options = { region: "jp", backgroundId: 10102, wordId: 10102 };
+    const options = { region: "jp", backgroundId: 10102, wordId: 10102, cataloguePreview: true };
     const locked = toCatalogueHonorDegree(honor, characterGroup, 1, null, options);
     const unlocked = toCatalogueHonorDegree(honor, characterGroup, 11, null, options);
     const draw = (degree: typeof locked.main, slot: "main" | "sub1") =>
@@ -105,6 +105,41 @@ describe("honor degree adapter", () => {
     expect(subLayers.filter(({ name }) => name.startsWith("level"))).toHaveLength(1);
     expect(subLayers.some(({ name }) => name === "word")).toBe(false);
     expect(getCharacterHonorStyleOptions(honor, characterGroup, "en")).toEqual([]);
+  });
+
+  it.each([
+    ["low", 25, "01"],
+    ["middle", 75, "02"],
+    ["high", 125, "03"]
+  ])("uses the rank-5 style for %s previews and honors equipped IDs", (rarity, rank, suffix) => {
+    const characterGroup = { ...group, honorType: "character" };
+    const honor: Honor = {
+      ...liveMasterHonor,
+      honorMissionType: null,
+      honorRarity: rarity,
+      levels: [{ ...level(5, rarity, "base"), description: `ランクを${rank}まで上げよう。` }]
+    };
+    expect(getCharacterHonorStyleOptions(honor, characterGroup, "jp")).toEqual([
+      { id: 10101, seq: 1, requiredLevel: 5 }
+    ]);
+    const options = { region: "jp", backgroundId: 10102, wordId: 10102 };
+    const preview = toCatalogueHonorDegree(honor, characterGroup, 5, null, {
+      ...options,
+      cataloguePreview: true
+    }).main;
+    const equipped = toCatalogueHonorDegree(honor, characterGroup, 5, null, options).main;
+    expect(preview).toMatchObject({
+      characterStyle: {
+        background: { bundlePath: "honor_background/honor_bg_style_01_01" },
+        word: { resourceName: `honor_word_01_01_${suffix}` }
+      }
+    });
+    expect(equipped).toMatchObject({
+      characterStyle: {
+        background: { bundlePath: "honor_background/honor_bg_style_02_01" },
+        word: { resourceName: `honor_word_01_02_${suffix}` }
+      }
+    });
   });
 
   it("restores a repeated Live MASTER requirement and draws the selected count and stars", () => {
